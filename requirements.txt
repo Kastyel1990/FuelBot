@@ -1,0 +1,10 @@
+aiogram==3.13.1
+redis==5.0.8
+SQLAlchemy[asyncio]==2.0.35
+asyncpg==0.29.0
+alembic==1.13.2
+pydantic-settings==2.5.2
+orjson==3.10.7
+openpyxl==3.1.5
+tzdata==2024.1
+uvloop==0.20.0; sys_platform != "win32"

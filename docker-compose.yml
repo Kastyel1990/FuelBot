@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # Низкое потребление памяти для маленького сервера.
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c effective_cache_size=128MB
+      -c work_mem=2MB
+      -c maintenance_work_mem=16MB
+      -c max_connections=50
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Лимиты, чтобы Postgres не мог забрать весь сервер.
+    mem_limit: 512m
+    cpus: 1.0
+    # Порт наружу не публикуем — доступ только из сети compose. Для отладки
+    # раскомментируйте:
+    # ports: ["5432:5432"]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # appendonly yes — Redis переживает рестарт (важно для FSM/блокировок).
+    # maxmemory ограничивает память Redis (по умолчанию 256mb, меняется через
+    # REDIS_MAXMEMORY в .env). noeviction — ключи раздач не вытесняются.
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory-policy noeviction
+      ${REDIS_PASSWORD:+--requirepass ${REDIS_PASSWORD}}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 320m
+    cpus: 0.5
+
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 600m
+    cpus: 2.0
+    # Для webhook-режима откройте порт (за reverse-proxy с TLS):
+    # ports: ["8080:8080"]
+
+  # Reverse-proxy с автоматическим TLS для Telegram Mini App.
+  # Запуск вместе с профилем: docker compose --profile miniapp up -d
+  # Требует домен (DOMAIN в .env), направленный A-записью на этот сервер.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: ["miniapp"]
+    depends_on:
+      - bot
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    mem_limit: 128m
+
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:
+  caddyconfig:

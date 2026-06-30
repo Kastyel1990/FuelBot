@@ -1,0 +1,24 @@
+# Dev-override для локального теста Mini App без своего домена.
+# Поднимает временный HTTPS-туннель cloudflared (https://*.trycloudflare.com)
+# и включает Mini App. Запускать удобнее через scripts/dev-tunnel.sh.
+#
+# Вручную:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml logs cloudflared  # взять URL
+#   MINIAPP_URL=<url> docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d bot
+services:
+  bot:
+    environment:
+      # Принудительно включаем Mini App в dev-режиме (перебивает .env).
+      MINIAPP_ENABLED: "true"
+      MINIAPP_URL: "${MINIAPP_URL:-}"
+    # Локальный доступ для curl-проверок (наружу не торчит).
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # Быстрый туннель: проксирует публичный HTTPS на bot:8080 внутри сети compose.
+    command: tunnel --no-autoupdate --url http://bot:8080
+    mem_limit: 128m
